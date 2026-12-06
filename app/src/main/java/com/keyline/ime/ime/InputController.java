@@ -622,4 +622,4 @@ public final class InputController {
         while (i >= 0 && !Character.isWhitespace(before.charAt(i))) i--;
         return before.length() - (i + 1);
     }
-    }
+}
