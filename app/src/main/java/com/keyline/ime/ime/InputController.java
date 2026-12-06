@@ -147,12 +147,13 @@ public final class InputController {
             onSpace();
             return;
         }
+        if (composing.isEmpty()) insertRlmAtLineStart(host.connection(), text);
         if (isWordChar(text) && !password && host.suggestionsOn()) {
             InputConnection ic = host.connection();
             if (ic != null) {
                 syncComposing(ic);
-                ic.beginBatchEdit();
                 if (composing.isEmpty()) ic.finishComposingText();
+                ic.beginBatchEdit();
                 composing += text;
                 ic.setComposingText(composing, 1);
                 ic.endBatchEdit();
@@ -191,6 +192,50 @@ public final class InputController {
         refreshAutoShift();
         publishSuggestions();
         host.onShiftChanged();
+    }
+
+    /**
+     * Adds a Right-to-Left Mark before the first ASCII English letter on a line.
+     * The mark is committed separately so it never enters the composing word,
+     * spell checker, or suggestion engine.
+     */
+    private void insertRlmAtLineStart(InputConnection ic, String text) {
+        if (ic == null || text == null || text.isEmpty() || password || email || url) return;
+        int first = text.codePointAt(0);
+        if (!isEnglishLetter(first)) return;
+
+        try {
+            if (!TextUtils.isEmpty(ic.getSelectedText(0))) return;
+            CharSequence before = ic.getTextBeforeCursor(512, 0);
+            if (before == null) return;
+
+            int lineStart = -1;
+            for (int i = before.length() - 1; i >= 0; i--) {
+                if (before.charAt(i) == '\n' || before.charAt(i) == '\r') {
+                    lineStart = i;
+                    break;
+                }
+            }
+
+            boolean hasContent = false;
+            for (int i = lineStart + 1; i < before.length(); i++) {
+                char ch = before.charAt(i);
+                if (ch == '\u200F') return;
+                if (!Character.isWhitespace(ch) && ch != '\u200E' && ch != '\u2066'
+                        && ch != '\u2067' && ch != '\u2068' && ch != '\u2069') {
+                    hasContent = true;
+                    break;
+                }
+            }
+            if (!hasContent) ic.commitText("\u200F", 1);
+        } catch (RuntimeException ignored) {
+            // Some editor implementations do not support surrounding-text queries.
+        }
+    }
+
+    private static boolean isEnglishLetter(int codePoint) {
+        return (codePoint >= 'A' && codePoint <= 'Z')
+                || (codePoint >= 'a' && codePoint <= 'z');
     }
 
     private static boolean isSpacePunctuation(String t) {
@@ -326,6 +371,7 @@ public final class InputController {
         if (text == null) return;
         commitWord(false);
         InputConnection ic = host.connection();
+        if (composing.isEmpty()) insertRlmAtLineStart(ic, text);
         if (ic != null) ic.commitText(text, 1);
         touch();
         lastWasSpace = text.endsWith(" ");
